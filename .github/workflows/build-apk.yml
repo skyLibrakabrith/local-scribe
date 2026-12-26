@@ -109,10 +109,6 @@ jobs:
 
       - name: Build release APK
         working-directory: android
-        env:
-          LOCALSCRIBE_KEYSTORE_PASSWORD: ${{ secrets.LOCALSCRIBE_KEYSTORE_PASSWORD }}
-          LOCALSCRIBE_KEY_ALIAS: ${{ secrets.LOCALSCRIBE_KEY_ALIAS }}
-          LOCALSCRIBE_KEY_PASSWORD: ${{ secrets.LOCALSCRIBE_KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Upload release APK

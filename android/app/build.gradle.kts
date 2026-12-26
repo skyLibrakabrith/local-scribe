@@ -19,9 +19,12 @@ android {
     signingConfigs {
         create("fixed") {
             storeFile = file("keystore/localscribe-release.jks")
-            storePassword = System.getenv("LOCALSCRIBE_KEYSTORE_PASSWORD") ?: "LocalScribe2024Sign"
-            keyAlias = System.getenv("LOCALSCRIBE_KEY_ALIAS") ?: "localscribe"
-            keyPassword = System.getenv("LOCALSCRIBE_KEY_PASSWORD") ?: "LocalScribe2024Sign"
+            // 注意：环境变量为空字符串时也必须回落到默认值（GitHub Secrets 未配置时会是空串）
+            fun envOr(name: String, def: String): String =
+                System.getenv(name)?.takeIf { it.isNotBlank() } ?: def
+            storePassword = envOr("LOCALSCRIBE_KEYSTORE_PASSWORD", "LocalScribe2024Sign")
+            keyAlias = envOr("LOCALSCRIBE_KEY_ALIAS", "localscribe")
+            keyPassword = envOr("LOCALSCRIBE_KEY_PASSWORD", "LocalScribe2024Sign")
         }
     }
 
