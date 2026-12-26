@@ -9,3 +9,7 @@ test/*.shim.mjs
 
 # 56MB 端侧 ASR AAR：不入库，由 GitHub Actions 构建前下载
 android/app/libs/*.aar
+
+# 注意：android/app/keystore/localscribe-release.jks 是**固定签名密钥**，故意提交进仓库，
+# 以保证每次 CI 构建的签名一致（新 APK 可覆盖安装旧版）。
+# 换成自己的密钥时请重新生成并同步改 build.gradle.kts 里的密码。

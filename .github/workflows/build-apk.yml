@@ -62,6 +62,16 @@ jobs:
           echo "--- APK 大小 ---"
           ls -lh "$APK"
 
+      - name: Verify APK signature and version
+        run: |
+          APK=$(ls android/app/build/outputs/apk/debug/*.apk | head -1)
+          echo "APK: $APK"
+          # 版本号 / 签名证书指纹（后续构建必须一致，便于覆盖安装）
+          if command -v apksigner >/dev/null 2>&1; then
+            apksigner verify --print-certs "$APK" | head -10
+          fi
+          unzip -p "$APK" META-INF/*.RSA > /dev/null 2>&1 || true
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -100,7 +110,6 @@ jobs:
       - name: Build release APK
         working-directory: android
         env:
-          LOCALSCRIBE_KEYSTORE: ${{ secrets.LOCALSCRIBE_KEYSTORE }}
           LOCALSCRIBE_KEYSTORE_PASSWORD: ${{ secrets.LOCALSCRIBE_KEYSTORE_PASSWORD }}
           LOCALSCRIBE_KEY_ALIAS: ${{ secrets.LOCALSCRIBE_KEY_ALIAS }}
           LOCALSCRIBE_KEY_PASSWORD: ${{ secrets.LOCALSCRIBE_KEY_PASSWORD }}

@@ -9,31 +9,39 @@ android {
     namespace = "com.localscribe.app"
     compileSdk = 34
 
+    /**
+     * 签名：使用仓库内固定的 keystore（android/app/keystore/localscribe-release.jks），
+     * debug 与 release 都签它 —— 这样无论哪次 CI 构建、哪个分支，签名都一致，
+     * 新 APK 可以直接覆盖安装旧版（替换升级），不会因为签名不同而装不上。
+     *
+     * 密码可用环境变量覆盖（GitHub Secrets），未设置时用默认值。
+     */
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("keystore/localscribe-release.jks")
+            storePassword = System.getenv("LOCALSCRIBE_KEYSTORE_PASSWORD") ?: "LocalScribe2024Sign"
+            keyAlias = System.getenv("LOCALSCRIBE_KEY_ALIAS") ?: "localscribe"
+            keyPassword = System.getenv("LOCALSCRIBE_KEY_PASSWORD") ?: "LocalScribe2024Sign"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.localscribe.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         resourceConfigurations += listOf("zh", "en")
     }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("fixed")
         }
         release {
             isMinifyEnabled = false
-            // 可选签名：在 GitHub Actions 里用 Secrets 注入，未配置时构建产物为未签名
-            val storeFilePath: String? = System.getenv("LOCALSCRIBE_KEYSTORE")
-            if (!storeFilePath.isNullOrBlank()) {
-                signingConfig = signingConfigs.create("release") {
-                    storeFile = file(storeFilePath)
-                    storePassword = System.getenv("LOCALSCRIBE_KEYSTORE_PASSWORD") ?: ""
-                    keyAlias = System.getenv("LOCALSCRIBE_KEY_ALIAS") ?: ""
-                    keyPassword = System.getenv("LOCALSCRIBE_KEY_PASSWORD") ?: ""
-                }
-            }
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
 
