@@ -31,12 +31,12 @@ class LocalAsr(
 
     private fun tokensFile() = File(modelDir, "tokens.txt")
 
-    private fun modelFile(): File = when (kind) {
-        MODEL_PARAFormer -> listOf("model.int8.onnx", "model.onnx")
+    /** 模型文件名：优先 int8 量化版（228MB），回退 fp32（894MB） */
+    private fun modelFile(): File =
+        listOf("model.int8.onnx", "model.onnx")
             .map { File(modelDir, it) }
-            .firstOrNull { it.exists() } ?: File(modelDir, "model.onnx")
-        else -> File(modelDir, "model.onnx")
-    }
+            .firstOrNull { it.exists() }
+            ?: File(modelDir, "model.int8.onnx")
 
     /** 模型是否就绪（文件存在且非空） */
     fun isReady(): Boolean = tokensFile().exists() && modelFile().let { it.exists() && it.length() > 0 }
@@ -68,9 +68,7 @@ class LocalAsr(
         Log.i(TAG, "LocalAsr ready kind=$kind dir=${modelDir.absolutePath}")
     }
 
-    private fun senseVoicePath(): String =
-        if (kind == MODEL_SENSE_VOICE) modelFile().absolutePath
-        else File(modelDir, "model.onnx").absolutePath
+    private fun senseVoicePath(): String = modelFile().absolutePath
 
     private fun paraformerConfig(): OfflineParaformerModelConfig =
         OfflineParaformerModelConfig(model = modelFile().absolutePath)

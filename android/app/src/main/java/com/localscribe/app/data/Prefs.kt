@@ -89,8 +89,18 @@ class Prefs(context: Context) {
     }
 
     companion object {
-        /** 模型下载源：默认指向 sherpa-onnx 官方 release 资产 */
-        const val DEFAULT_MODEL_BASE =
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
+        /**
+         * 模型下载源（huggingface 镜像）。
+         *
+         * 说明：sherpa-onnx 的 ASR 模型现在托管在 HuggingFace 的 csukuangfj 仓库，
+         * GitHub release 里已经没有这些文件（用 github 的 release 链接会 404）。
+         * huggingface.co 在部分网络下不可达，因此默认用 hf-mirror.com；
+         * 若你的网络能直连 HuggingFace，可在「模型」页把下载源改成
+         * https://huggingface.co 或自建镜像。
+         */
+        const val DEFAULT_MODEL_BASE = "https://hf-mirror.com/csukuangfj"
+
+        /** HuggingFace 官方地址（作为备选，可在设置里切换） */
+        const val HF_BASE = "https://huggingface.co/csukuangfj"
     }
 }

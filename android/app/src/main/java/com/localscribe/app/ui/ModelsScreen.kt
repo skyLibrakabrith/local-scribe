@@ -52,8 +52,20 @@ fun ModelsScreen(vm: AppViewModel) {
                 Text("保存下载源", color = Accent)
             }
             Text(
-                "默认：${vm.prefs.modelBaseUrl}",
+                "当前：${vm.prefs.modelBaseUrl}",
                 color = Color(0xFF8B93A7), fontSize = 11.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { baseUrl = "https://hf-mirror.com/csukuangfj"; vm.prefs.modelBaseUrl = baseUrl; vm.refreshModels() }) {
+                    Text("用 hf-mirror", color = Accent, fontSize = 11.sp)
+                }
+                TextButton(onClick = { baseUrl = "https://huggingface.co/csukuangfj"; vm.prefs.modelBaseUrl = baseUrl; vm.refreshModels() }) {
+                    Text("用 huggingface", color = Accent, fontSize = 11.sp)
+                }
+            }
+            Text(
+                "模型托管在 HuggingFace 的 csukuangfj 仓库（sherpa-onnx 官方转换）；github release 里已经没有这些文件，所以旧链接会 404。",
+                color = Color(0xFF6B7280), fontSize = 10.sp,
             )
         }
 

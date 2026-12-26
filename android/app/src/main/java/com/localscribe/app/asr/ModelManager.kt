@@ -62,43 +62,48 @@ class ModelManager(
 
     /* ---------------- 模型清单 ---------------- */
 
+    /**
+     * 模型清单：文件来自 HuggingFace 的 csukuangfj 仓库（sherpa-onnx 官方模型转换。
+     * 文件大小来自实际 HEAD 请求；SHA256 暂未提供（官方未附校验值），
+     * 未提供校验值时 UI 会显示「未提供校验值」，下载后仍会做文件完整性检查（非空 + 大小接近）。
+     */
     val models: List<ModelSpec> = listOf(
         ModelSpec(
             id = "sense-voice-small",
-            name = "SenseVoice-Small（中英粤日韩，推荐）",
-            note = "sherpa-onnx 端侧非流式模型，自带标点与逆文本规整；约 250MB",
+            name = "SenseVoice-Small int8（中英粤日韩，推荐）",
+            note = "sherpa-onnx 端侧非流式模型，自带标点与逆文本规整；int8 量化版约 228MB",
             recommended = true,
             files = listOf(
                 ModelFileSpec(
-                    name = "model.onnx",
-                    remotePath = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/model.onnx",
+                    name = "model.int8.onnx",
+                    remotePath = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx",
                     sha256 = null,
-                    sizeBytes = 228_000_000,
+                    sizeBytes = 239_233_841,
                 ),
                 ModelFileSpec(
                     name = "tokens.txt",
-                    remotePath = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tokens.txt",
+                    remotePath = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt",
                     sha256 = null,
-                    sizeBytes = 320_000,
+                    sizeBytes = 254_655,
                 ),
             ),
         ),
         ModelSpec(
             id = "paraformer-zh-small",
-            name = "Paraformer 中文小型（准确率高）",
-            note = "sherpa-onnx 中文非流式 Paraformer，约 230MB",
+            name = "Paraformer 中文小型 int8（更快更小）",
+            note = "sherpa-onnx 中文非流式 Paraformer，int8 量化版约 78MB",
             files = listOf(
                 ModelFileSpec(
                     name = "model.int8.onnx",
-                    remotePath = "sherpa-onnx-paraformer-zh-small-2024-03-09/model.int8.onnx",
+                    remotePath = "sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main/model.int8.onnx",
                     sha256 = null,
-                    sizeBytes = 118_000_000,
+                    sizeBytes = 81_788_928,
                 ),
                 ModelFileSpec(
                     name = "tokens.txt",
-                    remotePath = "sherpa-onnx-paraformer-zh-small-2024-03-09/tokens.txt",
+                    remotePath = "sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main/tokens.txt",
                     sha256 = null,
-                    sizeBytes = 320_000,
+                    sizeBytes = 254_655,
                 ),
             ),
         ),
@@ -147,6 +152,7 @@ class ModelManager(
                 val part = File(d, f.name + ".part")
                 if (part.exists()) part.delete()
 
+                // 例：https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-.../resolve/main/model.int8.onnx
                 val url = "$base/${f.remotePath}"
                 val req = Request.Builder().url(url).build()
                 http.newCall(req).execute().use { res ->
@@ -185,6 +191,11 @@ class ModelManager(
                         part.delete()
                     }
                     doneBefore += written
+                    // 完整性提示：文件太小说明被截断（例如没有真正下载到模型）
+                    if (f.sizeBytes > 0 && written < f.sizeBytes * 0.5) {
+                        target.delete()
+                        error("下载的文件异常偏小（${written} 字节，期望约 ${f.sizeBytes} 字节），已删除")
+                    }
                 }
             }
             Unit
