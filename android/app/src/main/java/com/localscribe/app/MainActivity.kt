@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,9 +85,17 @@ private fun AppRoot(vm: AppViewModel) {
                 title = { Text("LocalScribe", fontSize = 18.sp) },
                 actions = {
                     val s: com.localscribe.app.AppState = vm.state.collectAsState().value
+                    val models: List<com.localscribe.app.asr.ModelState> by vm.modelStates.collectAsState()
+                    val ready = models.any { it.status == com.localscribe.app.asr.ModelStatus.READY }
+                    TextButton(onClick = { tab = Tab.MODELS }) {
+                        Text(
+                            if (ready) "模型 ✓" else "模型 !",
+                            color = if (ready) Color(0xFF35C759) else Color(0xFFFFB020),
+                            fontSize = 12.sp,
+                        )
+                    }
                     TextButton(onClick = { tab = Tab.CONNECT }) {
-                        Text(if (s.connected) "● 已连接" else "○ 未连接",
-                            color = if (s.connected) Accent else Accent)
+                        Text(if (s.connected) "● 已连接" else "○ 未连接", color = Accent, fontSize = 12.sp)
                     }
                 },
             )
@@ -122,9 +131,11 @@ private fun AppRoot(vm: AppViewModel) {
                     onScan = { showScanner = true },
                     onShare = { shareQr = it },
                 )
-                Tab.RECORD -> RecorderScreen(vm = vm, onCopy = {
-                    clipboard.setText(AnnotatedString(vm.store.plainText()))
-                })
+                Tab.RECORD -> RecorderScreen(
+                    vm = vm,
+                    onCopy = { clipboard.setText(AnnotatedString(vm.store.plainText())) },
+                    onOpenModels = { tab = Tab.MODELS },
+                )
                 Tab.VIEW -> ViewerScreen(vm = vm, onCopy = {
                     clipboard.setText(AnnotatedString(vm.store.plainText()))
                 })

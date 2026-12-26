@@ -30,7 +30,7 @@ import com.localscribe.app.asr.ModelStatus
  *  - 音频只在本机处理，界面不会出现任何上传入口。
  */
 @Composable
-fun RecorderScreen(vm: AppViewModel, onCopy: () -> Unit = {}) {
+fun RecorderScreen(vm: AppViewModel, onCopy: () -> Unit = {}, onOpenModels: () -> Unit = {}) {
     val state: com.localscribe.app.AppState by vm.state.collectAsState()
     val modelStates: List<com.localscribe.app.asr.ModelState> by vm.modelStates.collectAsState()
     val version: Int by vm.transcriptVersion.collectAsState()
@@ -57,8 +57,11 @@ fun RecorderScreen(vm: AppViewModel, onCopy: () -> Unit = {}) {
         Card {
             SectionTitle("本地 ASR")
             if (!modelReady) {
-                Text("模型未下载：APK 不内置模型，请到「模型」页手动点击下载并校验。",
+                Text("模型未下载：APK 不内置模型，必须先手动下载才能录音。",
                     color = Amber, fontSize = 12.sp)
+                RowButtons {
+                    PrimaryButton("前往下载模型", color = Accent) { onOpenModels() }
+                }
             }
             KV("房间", state.room.ifBlank { "-" })
             KV("会话", state.recorderStatus?.sessionId ?: "-")
