@@ -56,12 +56,14 @@ fun ModelsScreen(vm: AppViewModel) {
                 color = Color(0xFF8B93A7), fontSize = 11.sp,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { baseUrl = "https://hf-mirror.com/csukuangfj"; vm.prefs.modelBaseUrl = baseUrl; vm.refreshModels() }) {
-                    Text("用 hf-mirror", color = Accent, fontSize = 11.sp)
-                }
-                TextButton(onClick = { baseUrl = "https://huggingface.co/csukuangfj"; vm.prefs.modelBaseUrl = baseUrl; vm.refreshModels() }) {
-                    Text("用 huggingface", color = Accent, fontSize = 11.sp)
-                }
+                TextButton(onClick = {
+                    baseUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
+                    vm.prefs.modelBaseUrl = baseUrl; vm.refreshModels()
+                }) { Text("GitHub asr-models", color = Accent, fontSize = 11.sp) }
+                TextButton(onClick = {
+                    baseUrl = "https://ghproxy.net/https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
+                    vm.prefs.modelBaseUrl = baseUrl; vm.refreshModels()
+                }) { Text("GitHub 代理", color = Accent, fontSize = 11.sp) }
             }
             Text(
                 "模型托管在 HuggingFace 的 csukuangfj 仓库（sherpa-onnx 官方转换）；github release 里已经没有这些文件，所以旧链接会 404。",
@@ -78,17 +80,17 @@ fun ModelsScreen(vm: AppViewModel) {
                 }
                 Text(st.spec.note, color = Color(0xFF8B93A7), fontSize = 11.sp)
 
-                val totalMb = st.spec.files.sumOf { it.sizeBytes } / 1048576
-                KV("体积", "约 ${totalMb}MB（${st.spec.files.size} 个文件）")
+                KV("压缩包", st.spec.archiveName)
+                KV("解压得到", st.spec.neededFiles.joinToString(", "))
                 KV("状态", when (st.status) {
                     ModelStatus.READY -> "已下载 ✓"
                     ModelStatus.DOWNLOADING -> "下载中…"
-                    ModelStatus.VERIFYING -> "校验中…"
+                    ModelStatus.EXTRACTING -> "解压中…"
                     ModelStatus.ERROR -> "失败"
                     else -> "未下载"
                 })
 
-                if (st.status == ModelStatus.DOWNLOADING) {
+                if (st.status == ModelStatus.DOWNLOADING || st.status == ModelStatus.EXTRACTING) {
                     val total = st.totalBytes.coerceAtLeast(1)
                     LinearProgressIndicator(
                         progress = { (st.progressBytes.toFloat() / total).coerceIn(0f, 1f) },
@@ -108,7 +110,7 @@ fun ModelsScreen(vm: AppViewModel) {
                         ModelStatus.READY -> TextButton(onClick = { vm.deleteModel(st.spec) }) {
                             Text("删除模型", color = RedErr)
                         }
-                        ModelStatus.DOWNLOADING -> Text("下载中…", color = Amber)
+                        ModelStatus.DOWNLOADING, ModelStatus.EXTRACTING -> Text("下载中…", color = Amber)
                         ModelStatus.ERROR -> TextButton(onClick = { vm.downloadModel(st.spec) }) {
                             Text("重试", color = Accent)
                         }
@@ -118,7 +120,7 @@ fun ModelsScreen(vm: AppViewModel) {
                     }
                 }
                 Text(
-                    "来源：${vm.prefs.modelBaseUrl}/${st.spec.files.firstOrNull()?.remotePath ?: ""}",
+                    "来源：${vm.prefs.modelBaseUrl}/${st.spec.archiveName}",
                     color = Color(0xFF6B7280), fontSize = 10.sp,
                 )
             }

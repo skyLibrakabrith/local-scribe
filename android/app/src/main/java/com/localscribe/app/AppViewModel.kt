@@ -83,13 +83,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun downloadModel(spec: ModelSpec) {
         viewModelScope.launch {
-            setModelState(spec, ModelStatus.DOWNLOADING, 0, spec.files.sumOf { it.sizeBytes }, null)
+            setModelState(spec, ModelStatus.DOWNLOADING, 0, 0, null)
             val result = models.download(
                 spec,
-                onProgress = { done, total, file, speed ->
+                onProgress = { done, total, speed, phase ->
+                    val pct = if (total > 0) " (${(done * 100 / total)}%)" else ""
+                    val st = if (phase.contains("解压")) ModelStatus.EXTRACTING else ModelStatus.DOWNLOADING
                     setModelState(
-                        spec, ModelStatus.DOWNLOADING, done, total,
-                        "下载中：${file}  ${bytes(done)}/${bytes(total)}  ${bytes(speed)}/s",
+                        spec,
+                        st, done,
+                        if (total > 0) total else done,
+                        "${phase}  ${bytes(done)}/${bytes(total)}${pct}  ${bytes(speed)}/s",
                     )
                 },
             )
@@ -97,7 +101,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 refreshModels()
                 _state.value = _state.value.copy(message = "模型已就绪：${spec.name}")
             }.onFailure { e ->
-                setModelState(spec, ModelStatus.ERROR, 0, spec.files.sumOf { it.sizeBytes }, e.message ?: "下载失败")
+                setModelState(spec, ModelStatus.ERROR, 0, 0, e.message ?: "下载失败")
             }
         }
     }

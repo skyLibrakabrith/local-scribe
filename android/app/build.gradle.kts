@@ -76,6 +76,9 @@ dependencies {
     // ---- JSON ----
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
+    // ---- bzip2/tar 解包（模型以 tar.bz2 分发）----
+    implementation("org.apache.commons:commons-compress:1.26.2")
+
     // ---- 二维码：生成 + 扫描 ----
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.camera:camera-core:1.4.0")

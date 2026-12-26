@@ -525,9 +525,22 @@ curl "http://100.101.17.91:8787/api/rooms/<roomId>/qrcode?role=controller&token=
 
 - APK **不含**任何 `.onnx` / `tokens.txt`。
 - 模型页列出：SenseVoice-Small（推荐）、Paraformer 中文小型；每个都要单独点「下载模型」。
-- 下载到 `filesDir/asr/<modelId>/`，显示进度、已下载/总大小、速度；完成后校验 SHA256，失败自动删除并提示重试。
+- 下载的是 **tar.bz2 整包**（sherpa-onnx 的 `asr-models` GitHub release 资产），下载到 App 私有目录后在本地解压出 `model.int8.onnx` + `tokens.txt`，原始压缩包随即删除。
+- 显示进度、已下载/总大小、速度；下载中断会删除半截文件并提示重试。
 - 未下载或校验未通过时，录音页的「开始录音」按钮禁用。
-- 下载源可改（默认 `https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models`）。
+- 下载源可改，默认 `https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models`
+  （可切到 GitHub 镜像代理，例如 `https://ghproxy.net/https://github.com/...`）。
+
+当前模型清单：
+
+| 模型 | 压缩包 | 解压产物 |
+| --- | --- | --- |
+| SenseVoice-Small int8（推荐） | `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2`（~155MB） | `model.int8.onnx` + `tokens.txt` |
+| Paraformer 中文小型 | `sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2`（~74MB） | `model.int8.onnx` + `tokens.txt` |
+
+> 注意：模型**不在** HuggingFace 的 `resolve/main` 直链里（部分网络下会 404），
+> 也不在 GitHub 的 `release/download` 单文件路径里；sherpa-onnx 把模型统一打包成
+> tar.bz2 放在 `asr-models` 标签下。App 的做法就是下整包 + 本地解压。
 - 可删除已下载模型；删除后录音再次禁用。
 
 ### 13.5 远程控制语义（只有开始/结束）
