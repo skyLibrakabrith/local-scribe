@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>LocalScribe · 录音端（本地 ASR）</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">LocalScribe<small>录音端 · 本地识别</small></div>
+  <span class="pill"><span class="dot" id="connDot"></span><span id="connText">未连接</span></span>
+  <span class="pill"><span class="dot" id="stateDot"></span><span id="stateText">idle</span></span>
+  <span class="pill" id="enginePill">ASR: 未启动</span>
+  <div class="spacer"></div>
+  <a class="btn small" href="/">查看端</a>
+  <a class="btn small" href="/controller">控制端</a>
+</header>
+
+<main>
+  <div class="transcript" id="transcript">
+    <div class="empty">录音端就绪。音频仅在本机处理，不上传、不经过中继服务。</div>
+  </div>
+  <aside class="sidebar">
+    <div>
+      <div class="section-title">房间</div>
+      <input id="roomInput" placeholder="房间码（创建房间后填入）" autocomplete="off">
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn primary small" id="joinBtn">加入房间</button>
+        <button class="btn small" id="createBtn">创建房间</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.6" id="roomIdHint">
+        创建房间会返回房间码与控制令牌；令牌交给控制端使用。
+      </p>
+    </div>
+    <div>
+      <div class="section-title">本地 ASR</div>
+      <select id="engineSelect">
+        <option value="mock">mock-asr（联调/测试）</option>
+        <option value="webspeech">浏览器 SpeechRecognition（本地授权，需 HTTPS）</option>
+      </select>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn small" id="startBtn">开始</button>
+        <button class="btn small" id="pauseBtn">暂停</button>
+        <button class="btn small" id="resumeBtn">继续</button>
+        <button class="btn small" id="stopBtn">结束</button>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--muted)">
+        <input type="checkbox" id="remoteConfirm" style="width:auto"> 远程控制需本地确认
+      </label>
+    </div>
+    <div>
+      <div class="section-title">状态</div>
+      <div class="kv"><span>连接</span><span id="kvConn">—</span></div>
+      <div class="kv"><span>会话</span><span id="kvSession">—</span></div>
+      <div class="kv"><span>片段</span><span id="kvSegment">—</span></div>
+      <div class="kv"><span>序号</span><span id="kvSeq">0</span></div>
+      <div class="kv"><span>房间</span><span id="kvRoom">—</span></div>
+    </div>
+    <div>
+      <div class="section-title">隐私</div>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6;margin:0">
+        麦克风音频只在浏览器本机转文字；发出的消息只有文本片段与状态。
+      </p>
+    </div>
+  </aside>
+</main>
+
+<script type="module">
+import {
+  $, ROLE, connect, TranscriptStore, renderTranscript, toast, resolveParams,
+} from '/app.js';
+
+const params = resolveParams();
+const store = new TranscriptStore();
+let conn = null;
+let engine = null;
+let sessionId = null;
+let segmentId = null;
+let seq = 0;
+let state = 'idle';
+let status = {};
+
+const roomInput = $('#roomInput');
+if (params.room) roomInput.value = params.room;
+
+function newSessionId() {
+  return `s_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+function newSegmentId() {
+  return `g_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function setConn(kind) {
+  const map = { open: ['online', '已连接'], connecting: ['', '连接中…'], reconnecting: ['', '重连中…'], closed: ['', '已断开'] };
+  const [cls, text] = map[kind] ?? ['', kind];
+  $('#connDot').className = `dot ${cls}`;
+  $('#connText').textContent = text;
+  $('#kvConn').textContent = text;
+}
+
+function renderState() {
+  const dot = state === 'idle' ? '' : state;
+  $('#stateDot').className = `dot ${dot}`;
+  $('#stateText').textContent = state;
+  $('#kvSession').textContent = sessionId ?? '—';
+  $('#kvSegment').textContent = segmentId ?? '—';
+  $('#kvSeq').textContent = String(seq);
+  $('#enginePill').textContent = `ASR: ${engine?.status?.() ?? '未启动'}`;
+}
+
+function emitFragment(text, isFinal) {
+  if (!text || !conn || !conn.ready || !sessionId || !segmentId) return;
+  seq += 1;
+  const frag = {
+    sessionId, segmentId, seq, text,
+    timestamp: Date.now(), isFinal,
+    type: isFinal ? 'text_final' : 'text_partial',
+  };
+  store.upsert({ ...frag });
+  renderTranscript($('#transcript'), store, { activeSegmentId: segmentId });
+  conn.send(frag);
+  renderState();
+}
+
+function reportState() {
+  conn?.send({
+    type: 'recorder_state',
+    recorderState: state,
+    sessionId, segmentId, lastSeq: seq,
+    asrEngine: engine?.status?.() ?? null,
+    timestamp: Date.now(),
+  });
+  renderState();
+}
+
+/* ---------- 本地 ASR 引擎：mock（联调） / Web Speech（浏览器本地） ---------- */
+function createMockEngine() {
+  let timer = null, paused = false, i = 0;
+  const sentences = ['本地转写测试文本。', '音频不离开设备。', '只同步文本与控制消息。'];
+  return {
+    status: () => (timer ? (paused ? 'mock(paused)' : 'mock(running)') : 'mock(idle)'),
+    async start() {
+      if (timer) return;
+      paused = false;
+      timer = setInterval(() => {
+        if (paused) return;
+        const s = sentences[i % sentences.length];
+        i += 1;
+        emitFragment(s, false);
+        emitFragment(s, true);
+      }, 300);
+    },
+    async stop() { clearInterval(timer); timer = null; },
+    async pause() { paused = true; },
+    async resume() { paused = false; },
+  };
+}
+
+function createWebSpeechEngine() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  let rec = null;
+  let running = false;
+  return {
+    status: () => (running ? 'webspeech(running)' : 'webspeech(idle)'),
+    async start() {
+      if (running) return;
+      rec = new SR();
+      rec.lang = 'zh-CN';
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.onresult = (ev) => {
+        for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+          const r = ev.results[i];
+          emitFragment(r[0].transcript, r.isFinal);
+        }
+      };
+      rec.onend = () => {
+        if (running) rec.start(); // 保持连续识别
+      };
+      rec.onerror = (e) => toast(`语音识别错误：${e.error}`, 'error');
+      running = true;
+      rec.start();
+    },
+    async stop() { running = false; try { rec?.stop(); } catch {} },
+    async pause() { running = false; try { rec?.stop(); } catch {} },
+    async resume() { running = true; try { rec?.start(); } catch {} },
+  };
+}
+
+function buildEngine() {
+  const kind = $('#engineSelect').value;
+  engine = kind === 'webspeech' ? (createWebSpeechEngine() ?? createMockEngine()) : createMockEngine();
+  renderState();
+}
+
+/* ---------- 状态机 ---------- */
+async function doStart() {
+  if (!conn?.ready) return toast('请先加入房间', 'error');
+  if (state === 'recording' || state === 'paused') return;
+  if (!sessionId) sessionId = newSessionId();
+  segmentId = newSegmentId();
+  seq = 0;
+  buildEngine();
+  await engine.start();
+  state = 'recording';
+  reportState();
+  toast(state === 'recording' ? '开始录音（本地 ASR）' : '');
+}
+
+async function doPause() {
+  if (state !== 'recording') return;
+  await engine?.pause();
+  state = 'paused';
+  reportState();
+}
+
+async function doResume() {
+  if (state !== 'paused') return;
+  await engine?.resume();
+  state = 'recording';
+  reportState();
+}
+
+async function doStop() {
+  if (state !== 'recording' && state !== 'paused') return;
+  await engine?.stop();
+  state = 'stopped';
+  reportState();
+}
+
+$('#startBtn').addEventListener('click', doStart);
+$('#pauseBtn').addEventListener('click', doPause);
+$('#resumeBtn').addEventListener('click', doResume);
+$('#stopBtn').addEventListener('click', doStop);
+
+$('#createBtn').addEventListener('click', async () => {
+  const r = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  const room = await r.json();
+  roomInput.value = room.roomCode;
+  localStorage.setItem('localscribe.room', room.roomCode);
+  sessionStorage.setItem('localscribe.token', room.controllerToken);
+  $('#kvRoom').textContent = `${room.roomCode} · ${room.roomId}`;
+  $('#roomIdHint').textContent = `roomId: ${room.roomId}`;
+  toast(`房间已创建：${room.roomCode}（令牌已保存，供控制端使用）`);
+});
+
+$('#joinBtn').addEventListener('click', () => {
+  const room = roomInput.value.trim();
+  if (!room) return toast('请输入房间码', 'error');
+  if (conn) conn.close();
+  store.reset();
+  sessionId = null; segmentId = null; seq = 0; state = 'idle';
+  conn = connect({
+    room, role: ROLE.RECORDER, device: 'recorder-web',
+    onStatus: setConn,
+    onMessage(msg) {
+      switch (msg.type) {
+        case 'welcome':
+          status.roomId = msg.roomId;
+          $('#kvRoom').textContent = `${msg.roomCode} · ${msg.roomId}`;
+          $('#roomIdHint').textContent = `roomId: ${msg.roomId}`;
+          break;
+        case 'control': {
+          const ok = confirm(`收到远程指令「${msg.action}」\n来自：${msg.requestedBy}\n是否执行？`) || !$('#remoteConfirm').checked;
+          if (!ok) {
+            conn.send({ type: 'control_ack', controlId: msg.controlId, accepted: false, reason: 'rejected_by_recorder' });
+            return;
+          }
+          (async () => {
+            if (msg.action === 'start') await doStart();
+            else if (msg.action === 'pause') await doPause();
+            else if (msg.action === 'resume') await doResume();
+            else if (msg.action === 'stop') await doStop();
+            conn.send({
+              type: 'control_ack', controlId: msg.controlId, accepted: true,
+              reason: null, recorderState: state, sessionId, segmentId,
+            });
+          })();
+          break;
+        }
+        case 'error':
+          toast(`服务端：${msg.message ?? msg.code}`, 'error');
+          break;
+        default:
+          break;
+      }
+    },
+  });
+});
+
+renderState();
+</script>
+</body>
+</html>

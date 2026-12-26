@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LocalScribe</string>
+    <string name="tab_record">录音</string>
+    <string name="tab_control">控制</string>
+    <string name="tab_view">查看</string>
+    <string name="tab_connect">连接</string>
+    <string name="tab_models">模型</string>
+    <string name="notif_channel_record">本地转写</string>
+    <string name="notif_recording_title">正在本地转写</string>
+    <string name="notif_recording_text">音频只在本机处理，不上传</string>
+</resources>

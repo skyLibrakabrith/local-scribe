@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <rect width="960" height="620" fill="#0f1115"/>
+  <text x="24" y="38" fill="#e6e9ef" font-size="20" font-weight="700">LocalScribe 架构：音频不出设备，只同步文本与控制</text>
+
+  <!-- 录音设备 -->
+  <rect x="24" y="70" width="280" height="240" rx="12" fill="#171a21" stroke="#35c759" stroke-width="1.5"/>
+  <text x="44" y="98" fill="#35c759" font-size="14" font-weight="700">录音端设备（手机 / 电脑）</text>
+  <text x="44" y="122" fill="#8b93a7" font-size="12">音频只在这条边框内存在</text>
+  <rect x="44" y="136" width="240" height="34" rx="8" fill="#1e222b" stroke="#2a2f3a"/>
+  <text x="60" y="158" fill="#e6e9ef" font-size="12">麦克风 / AudioRecord / getUserMedia</text>
+  <rect x="44" y="182" width="240" height="34" rx="8" fill="#1e222b" stroke="#2a2f3a"/>
+  <text x="60" y="204" fill="#e6e9ef" font-size="12">本地 ASR（sherpa-onnx SenseVoice/Paraformer）</text>
+  <rect x="44" y="228" width="240" height="34" rx="8" fill="#1e222b" stroke="#2a2f3a"/>
+  <text x="60" y="250" fill="#e6e9ef" font-size="12">状态机 idle→recording→paused→stopped</text>
+  <text x="44" y="288" fill="#ff4d4f" font-size="12" font-weight="700">✕ 无音频上传 / 无音频文件落盘</text>
+
+  <!-- 传输链路 -->
+  <rect x="330" y="70" width="300" height="110" rx="12" fill="#171a21" stroke="#4c8dff" stroke-width="1.5"/>
+  <text x="350" y="98" fill="#4c8dff" font-size="14" font-weight="700">Tailscale 私有网络（100.x / MagicDNS）</text>
+  <text x="350" y="124" fill="#e6e9ef" font-size="12">WebSocket 文本帧（JSON）：</text>
+  <text x="350" y="146" fill="#e6e9ef" font-size="12">text_partial / text_final / status</text>
+  <text x="350" y="166" fill="#e6e9ef" font-size="12">control_* / control_ack / recorder_state</text>
+  <text x="350" y="202" fill="#ff4d4f" font-size="12" font-weight="700">✕ 无 opcode=2 二进制帧</text>
+
+  <!-- 中继 -->
+  <rect x="330" y="200" width="300" height="150" rx="12" fill="#171a21" stroke="#2a2f3a" stroke-width="1.5"/>
+  <text x="350" y="228" fill="#e6e9ef" font-size="14" font-weight="700">中继服务 relay（Node 零依赖）</text>
+  <text x="350" y="252" fill="#8b93a7" font-size="12">· 房间管理 / 令牌校验 / 状态机</text>
+  <text x="350" y="272" fill="#8b93a7" font-size="12">· 广播文本与控制消息</text>
+  <text x="350" y="292" fill="#8b93a7" font-size="12">· 断线补发最近 N 条（history_sync）</text>
+  <text x="350" y="312" fill="#8b93a7" font-size="12">· SQLite 只存文本 + 审计日志</text>
+  <text x="350" y="336" fill="#ff4d4f" font-size="12" font-weight="700">✕ 无音频接口 / 无音频存储</text>
+
+  <!-- 查看端 -->
+  <rect x="680" y="70" width="256" height="120" rx="12" fill="#171a21" stroke="#4c8dff" stroke-width="1.5"/>
+  <text x="700" y="98" fill="#4c8dff" font-size="14" font-weight="700">查看端 viewer（Web/PWA）</text>
+  <text x="700" y="124" fill="#e6e9ef" font-size="12">实时文本流 · 自动滚动</text>
+  <text x="700" y="144" fill="#e6e9ef" font-size="12">按 seq 排序 · 断线补发</text>
+  <text x="700" y="164" fill="#e6e9ef" font-size="12">只读，无法控制，不接触音频</text>
+
+  <!-- 控制端 -->
+  <rect x="680" y="210" width="256" height="140" rx="12" fill="#171a21" stroke="#ffb020" stroke-width="1.5"/>
+  <text x="700" y="238" fill="#ffb020" font-size="14" font-weight="700">控制端 controller（Web）</text>
+  <text x="700" y="264" fill="#e6e9ef" font-size="12">开始 / 暂停 / 继续 / 结束 / 续录</text>
+  <text x="700" y="284" fill="#e6e9ef" font-size="12">需 controllerToken 授权</text>
+  <text x="700" y="304" fill="#e6e9ef" font-size="12">按钮二次确认 · 等待 control_ack</text>
+  <text x="700" y="324" fill="#e6e9ef" font-size="12">超时提示「录音端未响应」</text>
+
+  <!-- 箭头 -->
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#4c8dff"/>
+    </marker>
+    <marker id="b" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#ffb020"/>
+    </marker>
+  </defs>
+  <line x1="304" y1="150" x2="328" y2="130" stroke="#4c8dff" stroke-width="2" marker-end="url(#a)"/>
+  <text x="238" y="262" fill="#8b93a7" font-size="11">仅文本/状态</text>
+  <line x1="630" y1="130" x2="678" y2="130" stroke="#4c8dff" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="678" y1="270" x2="630" y2="260" stroke="#ffb020" stroke-width="2" marker-end="url(#b)"/>
+
+  <!-- 底部：数据流 -->
+  <rect x="24" y="460" width="912" height="130" rx="12" fill="#171a21" stroke="#2a2f3a"/>
+  <text x="44" y="488" fill="#e6e9ef" font-size="14" font-weight="700">数据流：三段式，音频永不离开第一段</text>
+  <text x="44" y="514" fill="#35c759" font-size="12">① 本机：音频 → VAD → 端侧 ASR → 文本片段（sessionId / segmentId / seq / timestamp / isFinal）</text>
+  <text x="44" y="538" fill="#4c8dff" font-size="12">② Tailscale：文本片段 + 控制消息 + 状态 + 心跳（WebSocket JSON 文本帧）</text>
+  <text x="44" y="562" fill="#8b93a7" font-size="12">③ 中继广播：查看端按 seq 渲染；控制端发指令并等待 control_ack；历史落 SQLite</text>
+</svg>

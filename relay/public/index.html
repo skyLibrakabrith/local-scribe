@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>LocalScribe · 本地实时转写</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">LocalScribe<small>本地实时转写 · 文本同步</small></div>
+  <span class="pill" id="connPill"><span class="dot" id="connDot"></span><span id="connText">未连接</span></span>
+  <span class="pill" id="statePill"><span class="dot" id="stateDot"></span><span id="stateText">idle</span></span>
+  <span class="pill" id="rolePill">viewer 只读</span>
+  <div class="spacer"></div>
+  <span class="pill" id="countPill">0 段</span>
+  <a class="btn small" href="/controller" id="toController">控制端</a>
+  <a class="btn small" href="/recorder">录音端</a>
+</header>
+
+<main>
+  <div class="transcript" id="transcript">
+    <div class="empty">等待转写文本…（音频只在录音设备本地处理）</div>
+  </div>
+  <aside class="sidebar">
+    <div>
+      <div class="section-title">房间</div>
+      <input id="roomInput" placeholder="输入房间码，如 8QJ7LK" autocomplete="off">
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn primary small" id="joinBtn">加入房间</button>
+        <button class="btn small" id="autoScrollBtn">自动滚动：开</button>
+      </div>
+    </div>
+    <div>
+      <div class="section-title">状态</div>
+      <div class="kv"><span>连接</span><span id="kvConn">—</span></div>
+      <div class="kv"><span>录音端</span><span id="kvRecorder">—</span></div>
+      <div class="kv"><span>会话</span><span id="kvSession">—</span></div>
+      <div class="kv"><span>片段</span><span id="kvSegment">—</span></div>
+      <div class="kv"><span>最后更新</span><span id="kvUpdated">—</span></div>
+      <div class="kv"><span>文本段数</span><span id="kvCount">0</span></div>
+    </div>
+    <div>
+      <div class="section-title">操作</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn small" id="copyBtn">复制全文</button>
+        <button class="btn small" id="mdBtn">导出 MD</button>
+        <button class="btn small" id="txtBtn">导出 TXT</button>
+      </div>
+    </div>
+    <div>
+      <div class="section-title">隐私</div>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6;margin:0">
+        音频绝不离开录音设备。本页面只接收识别后的文本片段，无法获取、下载或缓存任何音频。
+      </p>
+    </div>
+  </aside>
+</main>
+
+<script type="module">
+import {
+  $, ROLE, connect, TranscriptStore, renderTranscript, exportText,
+  download, copyText, toast, fmtTime, resolveParams,
+} from '/app.js';
+
+const params = resolveParams();
+const store = new TranscriptStore();
+let autoScroll = true;
+let activeSegmentId = null;
+let status = {};
+
+const transcriptEl = $('#transcript');
+const roomInput = $('#roomInput');
+if (params.room) roomInput.value = params.room;
+
+function setConn(kind) {
+  const map = {
+    open: ['online', '已连接'], connecting: ['', '连接中…'],
+    reconnecting: ['', '重连中…'], closed: ['', '已断开'],
+  };
+  const [cls, text] = map[kind] ?? ['', kind];
+  $('#connDot').className = `dot ${cls}`;
+  $('#connText').textContent = text;
+  $('#kvConn').textContent = text;
+}
+
+function renderState() {
+  const pill = $('#statePill');
+  const state = status.recorderState ?? 'idle';
+  pill.querySelector('.dot').className = `dot ${state === 'idle' ? '' : state}`;
+  $('#stateText').textContent = state;
+  $('#kvRecorder').textContent = status.recorderOnline ? '在线' : '离线';
+  $('#kvRecorder').style.color = status.recorderOnline ? 'var(--green)' : 'var(--red)';
+  $('#kvSession').textContent = status.sessionId ?? '—';
+  $('#kvSegment').textContent = status.segmentId ?? '—';
+  $('#kvUpdated').textContent = fmtTime(status.lastUpdate);
+  $('#kvCount').textContent = String(store.total);
+  $('#countPill').textContent = `${store.total} 段`;
+  $('#rolePill').textContent = `${params.role === ROLE.CONTROLLER ? 'controller 可控制' : 'viewer 只读'}`;
+  $('#toController').href = `/controller?room=${encodeURIComponent(roomInput.value || '')}`;
+}
+
+function paint() {
+  const wasAtBottom = transcriptEl.scrollHeight - transcriptEl.scrollTop - transcriptEl.clientHeight < 80;
+  renderTranscript(transcriptEl, store, { activeSegmentId });
+  if (autoScroll && wasAtBottom) transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  renderState();
+}
+
+let conn = null;
+
+function join(room) {
+  if (!room) return toast('请输入房间码', 'error');
+  if (conn) conn.close();
+  store.reset();
+  activeSegmentId = null;
+  roomInput.value = room;
+  status = {};
+  conn = connect({
+    room,
+    role: params.role === ROLE.CONTROLLER ? ROLE.CONTROLLER : ROLE.VIEWER,
+    device: navigator.userAgent.includes('Mobile') ? 'mobile-web' : 'web',
+    onStatus: setConn,
+    onMessage(msg) {
+      switch (msg.type) {
+        case 'welcome':
+          status.roomId = msg.roomId;
+          status.roomCode = msg.roomCode;
+          $('#kvRoom')?.append?.(String(msg.roomCode));
+          toast(`已加入房间 ${msg.roomCode}`);
+          break;
+        case 'history_sync':
+          for (const f of msg.fragments ?? []) store.upsert(f);
+          paint();
+          break;
+        case 'text_partial':
+        case 'text_final':
+          activeSegmentId = msg.segmentId;
+          store.upsert(msg);
+          paint();
+          break;
+        case 'status':
+          status = { ...status, ...msg };
+          renderState();
+          break;
+        case 'recorder_state':
+          status = { ...status, ...msg };
+          renderState();
+          break;
+        case 'heartbeat':
+          break;
+        case 'error':
+          toast(`服务端：${msg.message ?? msg.code}`, 'error');
+          break;
+        default:
+          break;
+      }
+    },
+  });
+}
+
+$('#joinBtn').addEventListener('click', () => {
+  const room = roomInput.value.trim();
+  location.search = `?room=${encodeURIComponent(room)}&role=${params.role}`;
+});
+
+$('#autoScrollBtn').addEventListener('click', (e) => {
+  autoScroll = !autoScroll;
+  e.currentTarget.textContent = `自动滚动：${autoScroll ? '开' : '关'}`;
+});
+
+$('#copyBtn').addEventListener('click', () => copyText(exportText(store, 'txt', roomInput.value)));
+$('#mdBtn').addEventListener('click', () => download(`localscribe-${roomInput.value || 'room'}.md`, exportText(store, 'md', roomInput.value)));
+$('#txtBtn').addEventListener('click', () => download(`localscribe-${roomInput.value || 'room'}.txt`, exportText(store, 'txt', roomInput.value)));
+
+transcriptEl.addEventListener('scroll', () => {
+  // 用户手动向上滚动时暂停自动滚动，回到底部再恢复
+  const atBottom = transcriptEl.scrollHeight - transcriptEl.scrollTop - transcriptEl.clientHeight < 80;
+  if (!atBottom && autoScroll) {
+    autoScroll = false;
+    $('#autoScrollBtn').textContent = '自动滚动：关';
+  }
+});
+
+renderState();
+if (params.room) join(params.room);
+</script>
+</body>
+</html>

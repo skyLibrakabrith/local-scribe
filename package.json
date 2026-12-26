@@ -1,0 +1,24 @@
+{
+  "name": "local-scribe",
+  "version": "0.1.0",
+  "private": true,
+  "description": "本地实时转写 + Tailscale 内文本同步 + 远程控制与续录（音频不出设备）",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "localscribe": "bin/localscribe.mjs"
+  },
+  "scripts": {
+    "start": "node relay/server.mjs",
+    "room": "node bin/localscribe.mjs room",
+    "selftest": "node bin/localscribe.mjs selftest",
+    "test": "bash lib/run-tests.sh",
+    "verify": "bash scripts/verify-audio-boundary.sh"
+  },
+  "dependencies": {},
+  "optionalDependencies": {
+    "sherpa-onnx-node": "^1.10.0"
+  }
+}

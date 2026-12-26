@@ -1,0 +1,8 @@
+{
+  "name": "LocalScribe 本地实时转写",
+  "short_name": "LocalScribe",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f1115",
+  "theme_color": "#0f1115"
+}

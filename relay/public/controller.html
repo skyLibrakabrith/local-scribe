@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<title>LocalScribe · 控制端</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">LocalScribe<small>远程控制端</small></div>
+  <span class="pill" id="connPill"><span class="dot" id="connDot"></span><span id="connText">未连接</span></span>
+  <span class="pill"><span class="dot" id="stateDot"></span><span id="stateText">idle</span></span>
+  <div class="spacer"></div>
+  <a class="btn small" href="/">查看端</a>
+  <a class="btn small" href="/recorder">录音端</a>
+</header>
+
+<main>
+  <div class="transcript" id="transcript">
+    <div class="empty">控制端：只发送控制指令、只接收文本与状态，不接触音频。</div>
+  </div>
+  <aside class="sidebar">
+    <div>
+      <div class="section-title">房间与授权</div>
+      <input id="roomInput" placeholder="输入房间码" autocomplete="off">
+      <input id="tokenInput" placeholder="控制令牌（controllerToken）" autocomplete="off" style="margin-top:8px">
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn primary small" id="joinBtn">连接并授权</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.6">
+        未携带正确令牌的控制指令会被录音端与中继服务拒绝（返回 reason: controller_unauthorized）。
+      </p>
+    </div>
+    <div>
+      <div class="section-title">待确认</div>
+      <div class="panel" style="padding:10px;font-size:13px;color:var(--muted)" id="pendingBox">暂无</div>
+    </div>
+    <div>
+      <div class="section-title">状态</div>
+      <div class="kv"><span>连接</span><span id="kvConn">—</span></div>
+      <div class="kv"><span>录音端</span><span id="kvRecorder">—</span></div>
+      <div class="kv"><span>会话</span><span id="kvSession">—</span></div>
+      <div class="kv"><span>片段</span><span id="kvSegment">—</span></div>
+      <div class="kv"><span>最后 acks</span><span id="kvAck">—</span></div>
+    </div>
+  </aside>
+</main>
+
+<div class="controls">
+  <button class="btn green" id="btnStart" data-action="control_start">开始</button>
+  <button class="btn amber" id="btnPause" data-action="control_pause">暂停</button>
+  <button class="btn primary" id="btnResume" data-action="control_resume">继续</button>
+  <button class="btn red" id="btnStop" data-action="control_stop">结束</button>
+  <button class="btn" id="btnReRecord" data-action="control_start">续录</button>
+</div>
+
+<script type="module">
+import {
+  $, $$, ROLE, connect, TranscriptStore, renderTranscript,
+  toast, fmtTime, resolveParams, controlId,
+} from '/app.js';
+
+const params = resolveParams();
+const store = new TranscriptStore();
+let status = {};
+let conn = null;
+let pending = new Map(); // controlId -> {action, timer}
+
+const roomInput = $('#roomInput');
+const tokenInput = $('#tokenInput');
+if (params.room) roomInput.value = params.room;
+if (params.token) {
+  sessionStorage.setItem('localscribe.token', params.token);
+  tokenInput.value = params.token;
+} else {
+  tokenInput.value = sessionStorage.getItem('localscribe.token') || '';
+}
+
+function setConn(kind) {
+  const map = {
+    open: ['online', '已连接'], connecting: ['', '连接中…'],
+    reconnecting: ['', '重连中…'], closed: ['', '已断开'],
+  };
+  const [cls, text] = map[kind] ?? ['', kind];
+  $('#connDot').className = `dot ${cls}`;
+  $('#connText').textContent = text;
+  $('#kvConn').textContent = text;
+}
+
+function renderState() {
+  const state = status.recorderState ?? 'idle';
+  $('#stateDot').className = `dot ${state === 'idle' ? '' : state}`;
+  $('#stateText').textContent = state;
+  $('#kvRecorder').textContent = status.recorderOnline ? '在线' : '离线';
+  $('#kvRecorder').style.color = status.recorderOnline ? 'var(--green)' : 'var(--red)';
+  $('#kvSession').textContent = status.sessionId ?? '—';
+  $('#kvSegment').textContent = status.segmentId ?? '—';
+  const box = $('#pendingBox');
+  if (pending.size === 0) box.textContent = '暂无';
+  else box.innerHTML = [...pending.entries()].map(([id, p]) =>
+    `<div style="margin-bottom:4px">⏳ ${p.action} <code>${id.slice(-6)}</code></div>`).join('');
+}
+
+function join() {
+  const room = roomInput.value.trim();
+  const token = tokenInput.value.trim();
+  if (!room) return toast('请输入房间码', 'error');
+  if (!token) return toast('请输入控制令牌', 'error');
+  sessionStorage.setItem('localscribe.token', token);
+  if (conn) conn.close();
+  store.reset();
+  status = {};
+  conn = connect({
+    room,
+    role: ROLE.CONTROLLER,
+    token,
+    device: 'controller-web',
+    onStatus: setConn,
+    onMessage(msg) {
+      switch (msg.type) {
+        case 'welcome':
+          status.roomId = msg.roomId;
+          toast(`已连接房间 ${msg.roomCode}`);
+          break;
+        case 'history_sync':
+          for (const f of msg.fragments ?? []) store.upsert(f);
+          renderTranscript($('#transcript'), store, {});
+          break;
+        case 'text_partial':
+        case 'text_final':
+          store.upsert(msg);
+          renderTranscript($('#transcript'), store, { activeSegmentId: msg.segmentId });
+          break;
+        case 'status':
+        case 'recorder_state':
+          status = { ...status, ...msg };
+          renderState();
+          break;
+        case 'control_ack':
+          handleAck(msg);
+          break;
+        case 'error':
+          toast(`服务端：${msg.message ?? msg.code}`, 'error');
+          break;
+        default:
+          break;
+      }
+    },
+  });
+}
+
+function handleAck(msg) {
+  const p = pending.get(msg.controlId);
+  if (p) clearTimeout(p.timer);
+  pending.delete(msg.controlId);
+  status.recorderState = msg.recorderState ?? status.recorderState;
+  status.sessionId = msg.sessionId ?? status.sessionId;
+  status.segmentId = msg.segmentId ?? status.segmentId;
+  $('#kvAck').textContent = `${msg.accepted ? 'accepted' : 'rejected'} @ ${fmtTime(msg.timestamp)}`;
+  if (msg.accepted) {
+    toast(`指令已接受（${p?.action ?? 'control'}）`);
+  } else {
+    const reasons = {
+      recorder_no_response: '录音端未响应',
+      controller_unauthorized: '未授权：控制令牌无效',
+      recorder_state_conflict: '状态冲突：当前状态不允许该操作',
+      recorder_offline: '录音端不在线',
+      rejected_by_recorder: '录音端本地拒绝了该操作',
+    };
+    toast(reasons[msg.reason] ?? `被拒绝：${msg.reason}`, 'error');
+  }
+  renderState();
+}
+
+function sendControl(action) {
+  if (!conn || !conn.ready) return toast('尚未连接', 'error');
+  const token = tokenInput.value.trim();
+  const id = controlId();
+  const msg = {
+    type: action,
+    controlId: id,
+    roomId: status.roomId,
+    sessionId: status.sessionId,
+    role: ROLE.CONTROLLER,
+    token,
+    requestedBy: 'controller-web',
+    timestamp: Date.now(),
+  };
+  // 开始/续录时允许不带 sessionId（新建会话）
+  if (action === 'control_start') delete msg.sessionId;
+  const timer = setTimeout(() => {
+    if (pending.has(id)) {
+      pending.delete(id);
+      toast('录音端未响应（超时）', 'error');
+      renderState();
+    }
+  }, 6000);
+  pending.set(id, { action, timer });
+  conn.send(msg);
+  renderState();
+  toast(`已发送：${action}`);
+}
+
+$$('.controls .btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const action = btn.dataset.action;
+    const label = btn.textContent;
+    // 二次确认，防止误触
+    if (!confirm(`确认发送「${label}」到录音端？\n\n房间：${roomInput.value}\n当前状态：${status.recorderState ?? 'idle'}`)) return;
+    sendControl(action);
+  });
+});
+
+$('#joinBtn').addEventListener('click', join);
+join();
+</script>
+</body>
+</html>
