@@ -6,3 +6,6 @@ node_modules/
 
 # 由 *.test.mjs 生成的 node:test 垫片副本（见 test/README.md 的生成命令）
 test/*.shim.mjs
+
+# 56MB 端侧 ASR AAR：不入库，由 GitHub Actions 构建前下载
+android/app/libs/*.aar

@@ -29,6 +29,15 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Fetch sherpa-onnx AAR (56MB, not stored in git)
+        run: |
+          mkdir -p android/app/libs
+          if [ ! -f android/app/libs/sherpa-onnx-2.0.4.aar ]; then
+            curl -L --retry 3 -o android/app/libs/sherpa-onnx-2.0.4.aar \
+              https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar
+          fi
+          ls -la android/app/libs/
+
       - name: Grant execute permission for gradlew (if present)
         run: chmod +x android/gradlew || true
 
@@ -71,6 +80,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+
+      - name: Fetch sherpa-onnx AAR (56MB, not stored in git)
+        run: |
+          mkdir -p android/app/libs
+          if [ ! -f android/app/libs/sherpa-onnx-2.0.4.aar ]; then
+            curl -L --retry 3 -o android/app/libs/sherpa-onnx-2.0.4.aar \
+              https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar
+          fi
+          ls -la android/app/libs/
 
       - name: Grant execute permission for gradlew (if present)
         run: chmod +x android/gradlew || true
