@@ -117,11 +117,10 @@ private fun decodeQr(image: ImageProxy, reader: MultiFormatReader): String? {
             bytes, plane.rowStride, image.height, 0, 0, plane.rowStride, image.height, false,
         )
         val bitmap = BinaryBitmap(HybridBinarizer(source))
-        val result = reader.decodeWithState(
-            bitmap,
+        reader.setHints(
             mapOf(DecodeHintType.CHARACTER_SET to "UTF-8", DecodeHintType.TRY_HARDER to true),
         )
-        result.text
+        reader.decodeWithState(bitmap).text
     } catch (_: Exception) {
         null
     }

@@ -71,6 +71,10 @@ class RecorderService : Service() {
         const val NOTIFY_ID = 1001
         private const val TAG = "RecorderService"
 
+        /** 16kHz 单声道；每次识别一帧 0.32s */
+        private const val SAMPLE_RATE = 16000
+        private const val CHUNK_SAMPLES = 5120
+
         /** 供 UI 读取的实时状态快照 */
         @Volatile var snapshotState: String = RecorderState.IDLE
             private set

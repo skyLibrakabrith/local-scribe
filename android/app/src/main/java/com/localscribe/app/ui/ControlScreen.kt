@@ -28,7 +28,7 @@ import com.localscribe.app.AppViewModel
  */
 @Composable
 fun ControlScreen(vm: AppViewModel) {
-    val state by vm.state.collectAsState()
+    val state: com.localscribe.app.AppState by vm.state.collectAsState()
     var pending by remember { mutableStateOf<String?>(null) }   // 待确认的 action
 
     val recState = state.recorderStatus?.recorderState ?: "idle"

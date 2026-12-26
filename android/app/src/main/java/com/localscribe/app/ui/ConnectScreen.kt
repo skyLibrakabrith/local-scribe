@@ -7,12 +7,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -31,7 +30,8 @@ import com.localscribe.app.net.RelayAddress
  */
 @Composable
 fun ConnectScreen(vm: AppViewModel, onScan: () -> Unit, onShare: (String) -> Unit) {
-    val state by remember { mutableStateOf(vm.state.value) }
+    val stateSnapshot by vm.state.collectAsState()
+    val state = stateSnapshot
     var relay by remember { mutableStateOf(state.relay) }
     var room by remember { mutableStateOf(state.room) }
     var role by remember { mutableStateOf(state.role) }
@@ -138,18 +138,16 @@ fun ConnectScreen(vm: AppViewModel, onScan: () -> Unit, onShare: (String) -> Uni
         if (recents.isEmpty()) {
             Text("暂无记录", color = Color(0xFF8B93A7), fontSize = 12.sp)
         } else {
-            LazyColumn {
-                items(recents) { c ->
-                    Card {
-                        Text("${c.relay}", color = Color.White, fontSize = 13.sp)
-                        Text("房间 ${c.room} · 角色 ${c.role}", color = Color(0xFF8B93A7), fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = {
-                                vm.applyConnectInfo(ConnectInfo(relay = c.relay, room = c.room, role = c.role, token = c.token, roomId = c.roomId))
-                                vm.connect()
-                            }) { Text("使用") }
-                            TextButton(onClick = { vm.removeRecent(c); refresh() }) { Text("删除") }
-                        }
+            recents.forEach { item ->
+                Card {
+                    Text(item.relay, color = Color.White, fontSize = 13.sp)
+                    Text("房间 ${item.room} · 角色 ${item.role}", color = Color(0xFF8B93A7), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            vm.applyConnectInfo(ConnectInfo(relay = item.relay, room = item.room, role = item.role, token = item.token, roomId = item.roomId))
+                            vm.connect()
+                        }) { Text("使用") }
+                        TextButton(onClick = { vm.removeRecent(item); refresh() }) { Text("删除") }
                     }
                 }
             }

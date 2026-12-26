@@ -28,7 +28,7 @@ import com.localscribe.app.asr.ModelStatus
  */
 @Composable
 fun ModelsScreen(vm: AppViewModel) {
-    val states by vm.modelStates.collectAsState()
+    val states: List<com.localscribe.app.asr.ModelState> by vm.modelStates.collectAsState()
     var baseUrl by remember { mutableStateOf(vm.prefs.modelBaseUrl) }
 
     Column(Modifier.padding(16.dp)) {

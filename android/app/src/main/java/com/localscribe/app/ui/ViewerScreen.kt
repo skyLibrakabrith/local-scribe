@@ -29,8 +29,8 @@ import java.util.Date
  */
 @Composable
 fun ViewerScreen(vm: AppViewModel, onCopy: () -> Unit = {}, onExport: () -> Unit = {}) {
-    val state by vm.state.collectAsState()
-    val version by vm.transcriptVersion.collectAsState()
+    val state: com.localscribe.app.AppState by vm.state.collectAsState()
+    val version: Int by vm.transcriptVersion.collectAsState()
     val listState = rememberLazyListState()
     var autoScroll by remember { mutableStateOf(true) }
 

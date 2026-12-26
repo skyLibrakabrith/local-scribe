@@ -31,9 +31,9 @@ import com.localscribe.app.asr.ModelStatus
  */
 @Composable
 fun RecorderScreen(vm: AppViewModel, onCopy: () -> Unit = {}) {
-    val state by vm.state.collectAsState()
-    val modelStates by vm.modelStates.collectAsState()
-    val version by vm.transcriptVersion.collectAsState()
+    val state: com.localscribe.app.AppState by vm.state.collectAsState()
+    val modelStates: List<com.localscribe.app.asr.ModelState> by vm.modelStates.collectAsState()
+    val version: Int by vm.transcriptVersion.collectAsState()
 
     val flat = remember(version) {
         vm.store.view().flatMap { s -> s.segments.flatMap { g -> g.fragments } }

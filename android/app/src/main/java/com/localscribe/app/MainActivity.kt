@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,7 +83,7 @@ private fun AppRoot(vm: AppViewModel) {
             TopAppBar(
                 title = { Text("LocalScribe", fontSize = 18.sp) },
                 actions = {
-                    val s = vm.state.collectAsState().value
+                    val s: com.localscribe.app.AppState = vm.state.collectAsState().value
                     TextButton(onClick = { tab = Tab.CONNECT }) {
                         Text(if (s.connected) "● 已连接" else "○ 未连接",
                             color = if (s.connected) Accent else Accent)
