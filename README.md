@@ -465,3 +465,103 @@ node bin/localscribe.mjs selftest        # 端到端冒烟
 - **测试环境差异**：部分受限环境没有 `node --test`，`lib/run-tests.mjs` 会用垫片
   （`lib/run-tests-shim.mjs`）执行等价逻辑；标准 Node 环境请直接用 `node test/*.test.mjs`。
 - **SQLite**：Node < 22.5 会自动退化为内存存储（重启丢失历史），生产请用 Node 22.5+。
+
+---
+
+## 13. Android 三合一 APK
+
+同一个 APK 里集成 **录音端 / 控制端 / 查看端** 三种角色（底部导航可切换），
+端侧 ASR 使用 sherpa-onnx，**模型不随 APK 分发，必须在 App 内手动点击下载**。
+
+### 13.1 下载与安装
+
+- GitHub Release 页面下载：`localscribe-0.1.0-debug.apk`（可直接安装）
+  - <https://github.com/skyLibrakabrith/local-scribe/releases/tag/v0.1.0>
+- 或从 Actions 的 artifact 下载：`localscribe-debug-apk`
+- 安装：允许「安装未知来源应用」→ 打开 App
+
+> `app-release-unsigned.apk` 仅用于自行签名的场景；未签名无法直接安装。
+
+### 13.2 界面（五个页签）
+
+| 页签 | 用途 |
+| --- | --- |
+| 连接 | 粘贴 `100.x.x.x:8787` 或 `ws://`/`wss://` 地址、扫码、测试连接、创建房间、最近连接、生成分享二维码 |
+| 录音 | 模型状态、开始/结束录音、实时文本、会话与片段 ID、连接状态、ASR 引擎状态 |
+| 查看 | 只读文本流、自动滚动开关、复制/导出、片段计数与最后更新 |
+| 控制 | 只有「开始」和「结束」两个按钮；`stopped` 时显示「续录/开始」；二次确认；等待 controlAck，超时提示「录音端未响应」 |
+| 模型 | 模型列表、手动下载、进度/大小/校验、失败重试、删除、下载源配置 |
+
+### 13.3 连接方式（只有粘贴 + 扫码）
+
+支持的粘贴格式（`RelayAddress.normalizeOrError`）：
+
+| 输入 | 规范化结果 |
+| --- | --- |
+| `100.101.17.91:8787` | `ws://100.101.17.91:8787` |
+| `http://100.101.17.91:8787` | `ws://100.101.17.91:8787` |
+| `https://host.ts.net` | `wss://host.ts.net`（补 443） |
+| `ws://...` / `wss://...` | 原样保留 |
+| 其他主机 + `ws://` | **拒绝**（明文仅允许 Tailscale 100.64.0.0/10 与本机） |
+
+二维码内容（两种形式，App 都能扫）：
+
+```json
+{"v":1,"relay":"ws://100.101.17.91:8787","room":"EANK9V","role":"viewer","token":null,"roomId":"rm_..."}
+```
+
+```
+tsync://connect?relay=ws%3A%2F%2F100.101.17.91%3A8787&room=EANK9V&role=viewer
+```
+
+服务端也能生成：
+
+```bash
+curl "http://100.101.17.91:8787/api/rooms/<roomId>/qrcode?role=viewer"
+curl "http://100.101.17.91:8787/api/rooms/<roomId>/qrcode?role=controller&token=1"
+```
+
+### 13.4 模型手动下载
+
+- APK **不含**任何 `.onnx` / `tokens.txt`。
+- 模型页列出：SenseVoice-Small（推荐）、Paraformer 中文小型；每个都要单独点「下载模型」。
+- 下载到 `filesDir/asr/<modelId>/`，显示进度、已下载/总大小、速度；完成后校验 SHA256，失败自动删除并提示重试。
+- 未下载或校验未通过时，录音页的「开始录音」按钮禁用。
+- 下载源可改（默认 `https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models`）。
+- 可删除已下载模型；删除后录音再次禁用。
+
+### 13.5 远程控制语义（只有开始/结束）
+
+```
+idle --start--> recording --stop--> stopped
+stopped --start--> recording   （续录：sessionId 不变，segmentId 新建，seq 递增，文本追加）
+任意 --> error
+```
+
+- 控制指令字段：`controlId, roomId, role, token, timestamp[, sessionId]`
+- 录音端回执：`control_ack { accepted, reason, recorderState, sessionId, segmentId }`
+- 拒绝原因：`controller_unauthorized` / `recorder_state_conflict` / `recorder_offline` / `recorder_no_response` / `rejected_by_recorder`
+- 没有 `paused` 状态，也不提供暂停/继续控制（服务端 `CHECK` 与状态机已移除）
+
+### 13.6 构建（GitHub Actions）
+
+`.github/workflows/build-apk.yml`：
+
+- 触发：`push`、`pull_request`、`workflow_dispatch`
+- 步骤：checkout → JDK 17 → setup-gradle 8.11.1 → 下载 sherpa-onnx AAR（56MB，不入库）→ `gradle assembleDebug` → 校验 APK **不含模型文件** → 上传 artifact
+- 可选 Release job：配置 Secrets `LOCALSCRIBE_KEYSTORE / _PASSWORD / _ALIAS / _PASSWORD` 后自动签名
+
+本地构建（需要 Android SDK + JDK 17）：
+
+```bash
+cd android
+./gradlew assembleDebug      # 或 gradle assembleDebug
+```
+
+### 13.7 隐私与权限
+
+- 权限：`RECORD_AUDIO`、`INTERNET`、`CAMERA`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MICROPHONE`、`POST_NOTIFICATIONS`。
+- 明文网络：`network_security_config.xml` 允许明文，但 `RelayAddress` 在运行时强制「明文仅限 Tailscale 100.64.0.0/10 与本机」；其它地址必须 `wss://`。
+- 录音在 `RecorderService`（前台服务 + 常驻通知）里完成；音频只在 `AudioRecord → FloatArray → LocalAsr` 内存中流转。
+- `WsClient` 只有 `send(String)` 文本帧路径，没有发送字节/音频的代码。
+- 远程控制默认需要本地确认（连接页可关掉，或设置 `allowRemoteControl`）。
