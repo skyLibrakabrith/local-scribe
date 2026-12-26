@@ -71,9 +71,14 @@ class RecorderService : Service() {
         const val NOTIFY_ID = 1001
         private const val TAG = "RecorderService"
 
-        /** 16kHz 单声道；每次识别一帧 0.32s */
+        /** 16kHz 单声道；采集一次读 0.32s */
         private const val SAMPLE_RATE = 16000
         private const val CHUNK_SAMPLES = 5120
+        /** 累积识别窗口：攒够 1 句（静音 0.6s 或满 5s）再解码，避免 0.3s 碎片识别不出整句 */
+        private const val MAX_SEGMENT_SECONDS = 5
+        private const val MIN_SEGMENT_SECONDS = 1
+        private const val SILENCE_SECONDS = 0.6
+        private const val VAD_RMS_THRESHOLD = 0.008
 
         /** 供 UI 读取的实时状态快照 */
         @Volatile var snapshotState: String = RecorderState.IDLE
@@ -124,6 +129,8 @@ class RecorderService : Service() {
 
     /* ---------------- 连接 ---------------- */
 
+    private var retryMs = 0L
+
     private fun connectRelay() {
         val url = wsUrl ?: return
         if (ws != null) return
@@ -131,6 +138,7 @@ class RecorderService : Service() {
             url = url,
             onText = { raw -> handleServerText(raw) },
             onOpen = {
+                retryMs = 0L
                 Log.i(TAG, "ws opened，上报当前状态 state=$recorderState")
                 publish()
             },
@@ -140,11 +148,29 @@ class RecorderService : Service() {
                     recorderState = RecorderState.RECONNECTING
                     publish()
                 }
+                scheduleReconnect()
             },
-            onFailure = { msg -> Log.w(TAG, "ws failure: $msg") },
+            onFailure = { msg ->
+                Log.w(TAG, "ws failure: $msg")
+                scheduleReconnect()
+            },
         )
         ws = client
         client.connect()
+    }
+
+    /** 断线后指数退避重连（1s → 2s → 4s → 8s 封顶）；重连成功后会重新上报 recorder_state */
+    private fun scheduleReconnect() {
+        if (wsUrl == null) return
+        val delay = if (retryMs <= 0) 1000L else minOf(retryMs * 2, 8000L)
+        retryMs = delay
+        scope.launch {
+            kotlinx.coroutines.delay(delay)
+            if (ws?.connected != true) {
+                ws = null
+                connectRelay()
+            }
+        }
     }
 
     /* ---------------- 状态机 ---------------- */
@@ -198,12 +224,19 @@ class RecorderService : Service() {
             rec.startRecording()
 
             val buf = ShortArray(CHUNK_SAMPLES)
-            while (running.get()) {
-                val n = rec.read(buf, 0, buf.size)
-                if (n <= 0) continue
-                // 只在本机内存转换；不会有任何发送
-                val samples = FloatArray(n) { buf[it] / 32768f }
-                val text = engine.decode(samples).trim()
+            // 累积缓冲：非流式模型对 0.3s 的碎片基本识别不出整句，改成攒够一句（有停顿）再解码
+            val acc = FloatArray(SAMPLE_RATE * MAX_SEGMENT_SECONDS)
+            var accLen = 0
+            var silenceSamples = 0
+
+            fun flush() {
+                if (accLen < SAMPLE_RATE * MIN_SEGMENT_SECONDS) {
+                    accLen = 0; silenceSamples = 0
+                    return
+                }
+                val text = engine.decode(acc.copyOf(accLen)).trim()
+                accLen = 0
+                silenceSamples = 0
                 if (text.isNotEmpty()) {
                     val s = seq.incrementAndGet().toInt()
                     ws?.send(
@@ -215,6 +248,28 @@ class RecorderService : Service() {
                     publish()
                 }
             }
+
+            while (running.get()) {
+                val n = rec.read(buf, 0, buf.size)
+                if (n <= 0) continue
+                // 只在本机内存转换；不会有任何发送
+                var energy = 0.0
+                val room = acc.size - accLen
+                val take = minOf(n, room)
+                for (i in 0 until take) {
+                    val f = buf[i] / 32768f
+                    acc[accLen + i] = f
+                    energy += f * f
+                }
+                accLen += take
+                val rms = Math.sqrt(energy / take.coerceAtLeast(1))
+                if (rms < VAD_RMS_THRESHOLD) silenceSamples += take else silenceSamples = 0
+
+                val hasSilencePause = silenceSamples >= SAMPLE_RATE * SILENCE_SECONDS
+                val bufferFull = accLen >= acc.size - CHUNK_SAMPLES
+                if (hasSilencePause || bufferFull) flush()
+            }
+            flush()
 
             try {
                 rec.stop()
@@ -251,7 +306,8 @@ class RecorderService : Service() {
         asr = null
         recorderState = RecorderState.STOPPED
         publish()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        // 保持前台服务「待命中」：这样 WS 连接不断，控制端还能再次远程「开始」（续录）
+        notifyText("待命中（可被远程开始 / 续录）")
     }
 
     override fun onDestroy() {

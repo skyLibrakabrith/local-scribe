@@ -49,9 +49,13 @@ class Prefs(context: Context) {
         get() = sp.getString("modelBaseUrl", DEFAULT_MODEL_BASE) ?: DEFAULT_MODEL_BASE
         set(v) = sp.edit().putString("modelBaseUrl", v).apply()
 
-    /** 是否允许录音端自动执行远程控制（false = 每次本地确认） */
+    /**
+     * 是否允许录音端自动执行远程控制。
+     * 默认 true：三合一 App 里录音端与控制端是同一用户同一台设备，不自动执行的话控制端永远被拒。
+     * 想要「每次本地确认」把它关掉即可。
+     */
     var allowRemoteControl: Boolean
-        get() = sp.getBoolean("allowRemoteControl", false)
+        get() = sp.getBoolean("allowRemoteControl", true)
         set(v) = sp.edit().putBoolean("allowRemoteControl", v).apply()
 
     var allowCloudAsr: Boolean

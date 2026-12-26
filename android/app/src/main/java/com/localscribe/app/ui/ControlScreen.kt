@@ -1,6 +1,8 @@
 package com.localscribe.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -35,7 +37,13 @@ fun ControlScreen(vm: AppViewModel) {
     val recording = recState == "recording"
     val canControl = state.role == "controller"
 
-    Column(Modifier.padding(16.dp)) {
+    val scroll = rememberScrollState()
+
+    Column(
+        Modifier
+            .verticalScroll(scroll)
+            .padding(16.dp),
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(
                 if (state.connected) "已连接" else "未连接",

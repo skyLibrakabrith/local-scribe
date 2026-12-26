@@ -1,12 +1,16 @@
 package com.localscribe.app.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,6 +20,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,11 +44,31 @@ fun RecorderScreen(vm: AppViewModel, onCopy: () -> Unit = {}, onOpenModels: () -
     val flat = remember(version) {
         vm.store.view().flatMap { s -> s.segments.flatMap { g -> g.fragments } }
     }
+    val ctx = LocalContext.current
+    // 运行时权限：不申请 RECORD_AUDIO 的话，startForeground(microphone) 会抛 SecurityException 直接崩
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) vm.startRecorderService(autoStart = true)
+        else vm.setMessage("没有麦克风权限，无法录音")
+    }
+    fun startWithPermission() {
+        val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) vm.startRecorderService(autoStart = true) else permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
     val modelReady = modelStates.any { it.status == ModelStatus.READY }
     val recState = state.recorderStatus?.recorderState ?: "idle"
     val recording = recState == "recording"
 
-    Column(Modifier.padding(12.dp)) {
+    val scroll = rememberScrollState()
+
+    Column(
+        Modifier
+            .verticalScroll(scroll)
+            .padding(12.dp),
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(
                 if (state.connected) "已连接" else "未连接",
@@ -82,7 +108,7 @@ fun RecorderScreen(vm: AppViewModel, onCopy: () -> Unit = {}, onOpenModels: () -
                 color = GreenOk,
                 enabled = modelReady && state.connected,
             ) {
-                vm.startRecorderService(autoStart = true)
+                startWithPermission()
             }
         }
         if (!modelReady) {
@@ -91,6 +117,24 @@ fun RecorderScreen(vm: AppViewModel, onCopy: () -> Unit = {}, onOpenModels: () -
         }
 
         RowButtons {
+            PrimaryButton(
+                "待命接入（可被远程控制）",
+                color = Panel2,
+                enabled = modelReady && state.connected && recState != "recording",
+            ) { vm.standbyRecorderService() }
+        }
+        RowButtons {
+            TextButton(onClick = {
+                vm.prefs.allowRemoteControl = !vm.prefs.allowRemoteControl
+                vm.setMessage(
+                    if (vm.prefs.allowRemoteControl) "远程控制：自动执行" else "远程控制：每次需本地确认",
+                )
+            }) {
+                Text(
+                    "远程控制：" + if (vm.prefs.allowRemoteControl) "自动执行" else "需本地确认",
+                    color = Accent,
+                )
+            }
             TextButton(onClick = onCopy) { Text("复制全文", color = Accent) }
         }
 
@@ -98,12 +142,10 @@ fun RecorderScreen(vm: AppViewModel, onCopy: () -> Unit = {}, onOpenModels: () -
         if (flat.isEmpty()) {
             Text("暂无文本", color = Color(0xFF8B93A7), fontSize = 12.sp)
         } else {
-            LazyColumn(Modifier.fillMaxWidth()) {
-                items(flat) { f ->
-                    Column(Modifier.padding(vertical = 2.dp)) {
-                        Text("#${f.seq} ${f.segmentId}", color = Color(0xFF8B93A7), fontSize = 10.sp)
-                        Text(f.text, color = if (f.isFinal) Color(0xFFE6E9EF) else Amber, fontSize = 15.sp)
-                    }
+            flat.forEach { f ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    Text("#${f.seq} ${f.segmentId}", color = Color(0xFF8B93A7), fontSize = 10.sp)
+                    Text(f.text, color = if (f.isFinal) Color(0xFFE6E9EF) else Amber, fontSize = 15.sp)
                 }
             }
         }

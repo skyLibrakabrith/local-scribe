@@ -1,6 +1,8 @@
 package com.localscribe.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,10 +34,11 @@ import com.localscribe.app.net.RelayAddress
 fun ConnectScreen(vm: AppViewModel, onScan: () -> Unit, onShare: (String) -> Unit) {
     val stateSnapshot by vm.state.collectAsState()
     val state = stateSnapshot
-    var relay by remember { mutableStateOf(state.relay) }
-    var room by remember { mutableStateOf(state.room) }
-    var role by remember { mutableStateOf(state.role) }
-    var token by remember { mutableStateOf(state.controllerToken) }
+    // 注意：remember(key) —— vm.state 里的值变了（创建房间/应用二维码/点最近连接）时输入框要跟着更新
+    var relay by remember(state.relay) { mutableStateOf(state.relay) }
+    var room by remember(state.room) { mutableStateOf(state.room) }
+    var role by remember(state.role) { mutableStateOf(state.role) }
+    var token by remember(state.controllerToken) { mutableStateOf(state.controllerToken) }
     var feedback by remember { mutableStateOf("") }
 
     fun refresh() {
@@ -43,7 +46,13 @@ fun ConnectScreen(vm: AppViewModel, onScan: () -> Unit, onShare: (String) -> Uni
         relay = s.relay; room = s.room; role = s.role; token = s.controllerToken
     }
 
-    Column(Modifier.padding(16.dp)) {
+    val scroll = rememberScrollState()
+
+    Column(
+        Modifier
+            .verticalScroll(scroll)
+            .padding(16.dp),
+    ) {
         Text("连接中继", color = Color.White, fontSize = 20.sp)
         Text(
             "只连 Tailscale 内网：粘贴 100.x.x.x:8787 或 ws:// / wss:// 地址；也可扫码加入。",
@@ -62,13 +71,25 @@ fun ConnectScreen(vm: AppViewModel, onScan: () -> Unit, onShare: (String) -> Uni
             )
             RowButtons {
                 TextButton(onClick = {
-                    val (url, err) = RelayAddress.normalizeOrError(relay)
-                    if (url != null) {
-                        relay = url; feedback = "已规范化：$url"
+                    // 先尝试当作连接串/二维码内容解析（tsync://... 或 JSON）
+                    val parsed = ConnectQr.parse(relay)
+                    if (parsed != null && parsed.role.isNotBlank() && parsed.relay.isNotBlank()) {
+                        val norm = RelayAddress.normalize(parsed.relay) ?: parsed.relay
+                        relay = norm
+                        if (parsed.room.isNotBlank()) room = parsed.room
+                        role = ConnectQr.normalizeRole(parsed.role)
+                        parsed.token?.let { token = it }
+                        feedback = "已解析连接串：${norm} / 房间 ${parsed.room} / ${role}"
                     } else {
-                        feedback = "解析失败：${err ?: "未知"}"
+                        val (url, err) = RelayAddress.normalizeOrError(relay)
+                        if (url != null) {
+                            relay = url
+                            feedback = "已规范化：$url"
+                        } else {
+                            feedback = "解析失败：${err ?: "未知"}"
+                        }
                     }
-                }) { Text("规范化") }
+                }) { Text("规范化 / 解析") }
                 TextButton(onClick = {
                     vm.testConnection(relay, room) { ok, msg -> feedback = (if (ok) "✔ " else "✘ ") + msg }
                 }) { Text("测试连接") }
@@ -129,7 +150,23 @@ fun ConnectScreen(vm: AppViewModel, onScan: () -> Unit, onShare: (String) -> Uni
         }
         RowButtons {
             PrimaryButton("生成分享二维码（当前角色）", color = Panel2, modifier = Modifier.weight(1f)) {
-                onShare(vm.shareQr(role))
+                val (normRelay, err) = RelayAddress.normalizeOrError(relay)
+                if (normRelay == null) {
+                    feedback = "无法生成二维码：" + (err ?: "中继地址不合法")
+                } else if (room.isBlank()) {
+                    feedback = "无法生成二维码：请先填写房间码（或点「创建新房间」）"
+                } else {
+                    // 用输入框里的当前值构造 —— 避免还没点「保存并使用」时 vm.state 是空的
+                    val info = ConnectInfo(
+                        relay = normRelay,
+                        room = room.trim(),
+                        role = role,
+                        token = if (role == "controller") token.ifBlank { null } else null,
+                        roomId = vm.state.value.roomId.ifBlank { null },
+                    )
+                    feedback = "二维码内容：" + ConnectQr.encodeDeepLink(info)
+                    onShare(ConnectQr.encodeDeepLink(info))
+                }
             }
         }
 

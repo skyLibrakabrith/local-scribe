@@ -23,10 +23,12 @@ import com.localscribe.app.net.ServerMsg
 import com.localscribe.app.net.TextFragment
 import com.localscribe.app.net.TranscriptStore
 import com.localscribe.app.net.WsClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 三合一 App 的全局状态 */
 data class AppState(
@@ -73,6 +75,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             controllerToken = prefs.controllerToken,
         )
         refreshModels()
+        // 远程控制确认回调：允许自动执行时直接放行，否则弹交互由 UI 决定（这里保守拒绝）
+        setRemoteConfirmHandler { _, _, _ -> prefs.allowRemoteControl }
     }
 
     /* ---------------- 模型 ---------------- */
@@ -128,8 +132,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /* ---------------- 连接 ---------------- */
 
     fun setRole(role: String) {
+        val changed = _state.value.role != role
         prefs.role = role
         _state.value = _state.value.copy(role = role)
+        // 角色变了：如果当前连着，用新角色重连一次，否则服务端会按旧角色鉴权
+        if (changed && _state.value.connected && role != "recorder") {
+            connect()
+        }
     }
 
     fun applyConnectInfo(info: ConnectInfo) {
@@ -137,7 +146,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.relay = relay
         prefs.room = info.room
         prefs.roomId = info.roomId ?: ""
-        if (!info.token.isNullOrBlank()) prefs.controllerToken = info.token
+        prefs.controllerToken = info.token ?: ""   // 切换房间/角色时清掉旧 token，避免串用
         prefs.role = ConnectQr.normalizeRole(info.role)
         _state.value = _state.value.copy(
             relay = relay, room = info.room, roomId = info.roomId ?: "",
@@ -153,11 +162,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 onResult(false, err ?: "地址不合法")
                 return@launch
             }
-            val api = HttpApi(RelayAddress.httpBase(url))
-            val result = api.testConnection()
+            // 注意：HttpApi 是阻塞式 execute()，必须切到 IO 线程，否则主线程抛 NetworkOnMainThreadException
+            val result = withContext(Dispatchers.IO) {
+                runCatching { HttpApi(RelayAddress.httpBase(url)).testConnection().getOrThrow() }
+            }
             result.onSuccess { msg ->
                 onResult(true, msg)
                 prefs.relay = url
+                _state.value = _state.value.copy(relay = url)
             }.onFailure { e ->
                 onResult(false, e.message ?: "无法连接")
             }
@@ -171,8 +183,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(message = "地址不合法")
                 return@launch
             }
-            val api = HttpApi(RelayAddress.httpBase(url))
-            api.createRoom().onSuccess { o ->
+            val created = withContext(Dispatchers.IO) {
+                runCatching { HttpApi(RelayAddress.httpBase(url)).createRoom().getOrThrow() }
+            }
+            created.onSuccess { o ->
                 prefs.relay = url
                 prefs.room = o.optString("roomCode")
                 prefs.roomId = o.optString("roomId")
@@ -195,17 +209,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch {
-            // 若只有房间码，先解析 roomId
+            // 若只有房间码，先解析 roomId（HTTP 必须在 IO 线程）
             var roomId = s.roomId
-            if (roomId.isBlank() && s.room.isNotBlank()) {
-                val api = HttpApi(RelayAddress.httpBase(s.relay))
-                api.resolveRoom(s.room).onSuccess { o ->
-                    roomId = o.optString("roomId")
-                    prefs.roomId = roomId
+            val typed = s.room.trim()
+            // 支持直接把 roomId（rm_xxx）粘进来，省一次解析
+            if (roomId.isBlank() && typed.startsWith("rm_")) {
+                roomId = typed
+                prefs.roomId = roomId
+            }
+            var resolveErr: String? = null
+            if (roomId.isBlank() && typed.isNotBlank()) {
+                val resolved = withContext(Dispatchers.IO) {
+                    runCatching { HttpApi(RelayAddress.httpBase(s.relay)).resolveRoom(typed).getOrThrow() }
                 }
+                resolved.onSuccess { o ->
+                    val rid = o.optString("roomId")
+                    if (rid.isNotBlank()) {
+                        roomId = rid
+                        prefs.roomId = rid
+                    } else resolveErr = "服务端没有返回 roomId"
+                }.onFailure { e -> resolveErr = e.message ?: "解析失败" }
             }
             if (roomId.isBlank()) {
-                _state.value = _state.value.copy(connectionError = "无法解析房间号，请确认房间码或直接粘贴 roomId")
+                val why = resolveErr ?: "房间码为空"
+                setMessage("无法解析房间号（$why）—— 请检查房间码，或直接把 roomId(rm_xxx) 粘进来")
+                _state.value = _state.value.copy(connectionError = "无法解析房间号（$why）")
                 return@launch
             }
             prefs.saveRecent(
@@ -214,10 +242,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     token = s.controllerToken.ifBlank { null }, roomId = roomId,
                 )
             )
-            openWs(RelayAddress.wsEndpoint(s.relay, roomId, s.role, s.controllerToken.ifBlank { null }), roomId)
+            val uiRole = if (s.role == "recorder") "viewer" else s.role
+            openWs(RelayAddress.wsEndpoint(s.relay, roomId, uiRole, s.controllerToken.ifBlank { null }), roomId)
         }
     }
 
+    /**
+     * 打开界面用的 WebSocket。
+     * 注意：界面永远用 viewer/controller 角色连；真正的 recorder 连接由 [RecorderService] 持有。
+     * （否则界面以 recorder 连上后，再起前台服务会把界面这条连接顶掉，实时文本就看不到了）
+     */
     private fun openWs(url: String, roomId: String) {
         closeWs()
         _state.value = _state.value.copy(roomId = roomId, connectionError = null, message = null)
@@ -299,6 +333,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = s.copy(message = "当前是 ${s.role} 角色，无法发送控制指令")
             return
         }
+        if (s.controllerToken.isBlank()) {
+            _state.value = s.copy(message = "缺少控制令牌 controllerToken，无法发送控制指令")
+            return
+        }
+        if (action == "stop" && s.recorderStatus?.sessionId.isNullOrBlank()) {
+            _state.value = s.copy(message = "还没收到录音端会话信息，稍等再试")
+            return
+        }
         val controlId = "ctl_" + java.lang.Long.toString(System.currentTimeMillis(), 36) +
             Integer.toString((Math.random() * 0xFFFFFF).toInt(), 36)
         val sessionId = s.recorderStatus?.sessionId
@@ -346,6 +388,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(role = "recorder")
     }
 
+    /**
+     * 待命接入：只连上中继并上报 recorder 状态（idle），不开始录音。
+     * 这样控制端才能远程「开始」——否则控制端永远看到 recorder 离线。
+     */
+    fun standbyRecorderService() {
+        startRecorderService(autoStart = false)
+    }
+
     fun stopRecorderService() {
         val ctx: Context = getApplication()
         ctx.startService(
@@ -362,6 +412,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearMessage() {
         _state.value = _state.value.copy(message = null)
+    }
+
+    /** 供界面/扫码流程写入一条提示（会被 Snackbar 显示） */
+    fun setMessage(msg: String) {
+        _state.value = _state.value.copy(message = msg)
     }
 
     fun recent(): List<RecentConnection> = prefs.recentConnections()

@@ -1,5 +1,6 @@
 package com.localscribe.app
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,11 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,13 +82,45 @@ private fun AppRoot(vm: AppViewModel) {
     var shareQr by remember { mutableStateOf<String?>(null) }
 
     val clipboard = LocalClipboardManager.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+
+    /** 把文本用系统分享发出去（导出 TXT 的最省事做法，不需要存储权限） */
+    fun shareText(label: String, text: String) {
+        if (text.isBlank()) {
+            vm.setMessage("还没有可导出的文本")
+            return
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, label)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        ctx.startActivity(Intent.createChooser(send, "导出转写文本"))
+    }
+    val appState: com.localscribe.app.AppState by vm.state.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+
+    // 关键：把 vm.state.message 真正显示出来（之前这些提示全部被丢弃了）
+    LaunchedEffect(appState.message) {
+        val msg = appState.message
+        if (!msg.isNullOrBlank()) {
+            snackbar.showSnackbar(msg)
+            vm.clearMessage()
+        }
+    }
+
+    // 连接错误也要显示（之前只写了 state.connectionError，界面从来不显示）
+    LaunchedEffect(appState.connectionError) {
+        appState.connectionError?.takeIf { it.isNotBlank() }?.let { snackbar.showSnackbar(it) }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("LocalScribe", fontSize = 18.sp) },
                 actions = {
-                    val s: com.localscribe.app.AppState = vm.state.collectAsState().value
+                    val s = appState
                     val models: List<com.localscribe.app.asr.ModelState> by vm.modelStates.collectAsState()
                     val ready = models.any { it.status == com.localscribe.app.asr.ModelStatus.READY }
                     TextButton(onClick = { tab = Tab.MODELS }) {
@@ -136,9 +172,11 @@ private fun AppRoot(vm: AppViewModel) {
                     onCopy = { clipboard.setText(AnnotatedString(vm.store.plainText())) },
                     onOpenModels = { tab = Tab.MODELS },
                 )
-                Tab.VIEW -> ViewerScreen(vm = vm, onCopy = {
-                    clipboard.setText(AnnotatedString(vm.store.plainText()))
-                })
+                Tab.VIEW -> ViewerScreen(
+                    vm = vm,
+                    onCopy = { clipboard.setText(AnnotatedString(vm.store.plainText())) },
+                    onExport = { shareText("LocalScribe 转写文本", vm.store.toPlainText()) },
+                )
                 Tab.CONTROL -> ControlScreen(vm = vm)
                 Tab.MODELS -> ModelsScreen(vm = vm)
             }
@@ -149,17 +187,23 @@ private fun AppRoot(vm: AppViewModel) {
     if (showScanner) {
         Dialog(onDismissRequest = { showScanner = false }) {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
+                // 注意：下面的 Row 不能用 fillMaxSize —— 它先被测量，会把 weight(1f) 的取景框压成 0 高度
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                     QrScannerPane(onDecoded = { text ->
                         val info = ConnectQr.parse(text)
                         if (info != null) {
+                            // 扫码后：填入连接配置并跳到「连接」页让用户确认（硬性要求：确认后才加入房间）
                             vm.applyConnectInfo(info)
+                            tab = Tab.CONNECT
+                            vm.setMessage("已扫到连接信息：确认后点「保存并使用」加入房间")
+                        } else {
+                            vm.setMessage("这个二维码不是 LocalScribe 连接码")
                         }
                         showScanner = false
                     })
                 }
                 Row(
-                    Modifier.padding(12.dp).fillMaxSize().let { it },
+                    Modifier.fillMaxWidth().padding(12.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
                     TextButton(onClick = { showScanner = false }) { Text("取消") }

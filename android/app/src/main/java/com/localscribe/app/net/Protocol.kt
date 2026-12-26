@@ -183,24 +183,31 @@ object MsgCodec {
     fun textPartial(sessionId: String, segmentId: String, seq: Int, text: String, timestamp: Long): String =
         Proto.json.encodeToString(
             JsonObject.serializer(),
-            textObj(Proto.TEXT_PARTIAL, sessionId, segmentId, seq, text, timestamp),
+            textObj(Proto.TEXT_PARTIAL, sessionId, segmentId, seq, text, timestamp, isFinal = false),
         )
 
     fun textFinal(sessionId: String, segmentId: String, seq: Int, text: String, timestamp: Long): String =
         Proto.json.encodeToString(
             JsonObject.serializer(),
-            textObj(Proto.TEXT_FINAL, sessionId, segmentId, seq, text, timestamp),
+            textObj(Proto.TEXT_FINAL, sessionId, segmentId, seq, text, timestamp, isFinal = true),
         )
 
-    private fun textObj(type: String, sessionId: String, segmentId: String, seq: Int, text: String, timestamp: Long) =
-        buildJsonObject {
-            put("type", type)
-            put("sessionId", sessionId)
-            put("segmentId", segmentId)
-            put("seq", seq)
-            put("text", text)
-            put("timestamp", timestamp)
-        }
+    /**
+     * 服务端校验要求：文本片段必须带 sessionId / segmentId / seq / timestamp / isFinal，
+     * 少了 isFinal 会被拒（invalid_isFinal），所以这里一定要写进去。
+     */
+    private fun textObj(
+        type: String, sessionId: String, segmentId: String, seq: Int,
+        text: String, timestamp: Long, isFinal: Boolean,
+    ) = buildJsonObject {
+        put("type", type)
+        put("sessionId", sessionId)
+        put("segmentId", segmentId)
+        put("seq", seq)
+        put("text", text)
+        put("timestamp", timestamp)
+        put("isFinal", isFinal)
+    }
 
     fun recorderState(
         state: String, sessionId: String?, segmentId: String?, lastSeq: Int,

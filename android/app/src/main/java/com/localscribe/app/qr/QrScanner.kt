@@ -113,8 +113,9 @@ private fun decodeQr(image: ImageProxy, reader: MultiFormatReader): String? {
         val data = plane.buffer
         val bytes = ByteArray(data.remaining())
         data.get(bytes)
+        // dataWidth 用 rowStride（缓冲步长），取图宽度用 image.width —— 否则右边会掺进 padding 垃圾数据
         val source = PlanarYUVLuminanceSource(
-            bytes, plane.rowStride, image.height, 0, 0, plane.rowStride, image.height, false,
+            bytes, plane.rowStride, image.height, 0, 0, image.width, image.height, false,
         )
         val bitmap = BinaryBitmap(HybridBinarizer(source))
         reader.setHints(

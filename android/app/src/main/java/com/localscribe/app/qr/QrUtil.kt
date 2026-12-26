@@ -13,7 +13,7 @@ object QrUtil {
         return try {
             val hints = mapOf(
                 EncodeHintType.CHARACTER_SET to "UTF-8",
-                EncodeHintType.MARGIN to 1,
+                EncodeHintType.MARGIN to 4, // 规范要求静区 >=4 模块，否则屏幕上不好扫
             )
             val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
             val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
